@@ -127,3 +127,22 @@ def test_name_without_the_word_ten_is_not_confused_with_a_job() -> None:
     assert extract("Gọi mình là Hùng Nguyễn nhé.") == {"name": "Hùng Nguyễn"}
     assert extract("Mình là Product Manager.") == {"profession": "Product Manager"}
     assert extract("Mình là sinh viên.") == {"profession": "sinh viên"}
+
+
+def test_facts_about_other_people_and_dislikes_are_not_user_facts(tmp_path: Path) -> None:
+    from memory_store import extract_profile_updates as extract
+
+    assert extract("Sếp mình tên là Minh.") == {}
+    assert extract("Bạn mình sống ở Hà Nội.") == {}
+    assert extract("Vợ mình làm giáo viên, còn mình làm kỹ sư phần mềm.") == {"profession": "kỹ sư phần mềm"}
+    assert extract("Mình không thích cà phê.") == {}
+    assert extract("Mình thích Python nhưng ghét Java.") == {"interests": "Python"}
+    assert extract("Mình tên Lan chứ không phải Lam.") == {"name": "Lan"}
+
+    # end to end: talking about a colleague must not overwrite the user's own profile
+    agent = AdvancedAgent(make_config(tmp_path), force_offline=True)
+    agent.reply("u", "t", "Mình tên là Lan Anh, mình ở Huế.")
+    agent.reply("u", "t", "Đồng nghiệp mình tên là Tuấn, sống ở Hà Nội.")
+    answer = agent.reply("u", "fresh", "Mình tên gì và ở đâu?")["response"]
+    assert "Lan Anh" in answer and "Huế" in answer
+    assert "Tuấn" not in answer and "Hà Nội" not in answer

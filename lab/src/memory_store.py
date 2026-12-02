@@ -205,9 +205,18 @@ _PRON = r"(?:mình|tôi|em|tớ|anh|chị|con|cháu)"
 _STOP = r"(?=\s+(?:nhưng|vì|và|khi|lúc|vào|mỗi|buổi|như|nhé|nha|rồi|cho|mà)\b|[.,;!?]|$)"
 _NAME = re.compile(
     rf"(?:\b(?:họ )?tên(?: của)? {_PRON} là|\b{_PRON} tên(?: là)?)\s+([^,.;!?]+?)"
-    r"(?=\s+(?:và|nhưng|hiện|đang|ở|sống|làm|nhé|nha|nhá|ạ|đó)\b|[,.;!?]|$)",
+    r"(?=\s+(?:và|nhưng|hiện|đang|ở|sống|làm|nhé|nha|nhá|ạ|đó|chứ|mà|không phải)\b|[,.;!?]|$)",
     re.I,
 )
+# A clause about someone else ("sếp mình", "bạn của tôi", "vợ mình") is not a fact about the user.
+_THIRD_PARTY = re.compile(
+    r"\b(?:sếp|bạn thân|bạn|vợ|chồng|bố|mẹ|ba|má|anh trai|chị gái|em trai|em gái|con|đồng nghiệp|người yêu|"
+    r"bạn gái|bạn trai|ông|bà|cô|chú|dì|cậu|hàng xóm|khách hàng)\s+(?:của\s+)?(?:mình|tôi|tớ)\b",
+    re.I,
+)
+_FIRST_PERSON = re.compile(r"\b(?:mình|tôi|tớ)\b", re.I)
+# Dislikes / negated likes must not become favourites or interests.
+_NEGATED_LIKE = re.compile(r"(?:không|chẳng|chả|hết)\s+(?:còn\s+)?(?:thích|mê|uống|ăn)|ghét|chán|dị ứng", re.I)
 # Capitalised words right after "mình là": a name, unless it is a job title (checked by the caller).
 _NAME_IS = re.compile(
     r"(?i:(?:\bgọi\s+)?(?:mình|tôi|em|tớ))\s+(?i:là)\s+([A-ZĐ][\wÀ-ỹ]*(?:\s+[A-ZĐ][\wÀ-ỹ]*){0,3})"
@@ -352,6 +361,20 @@ def extract_profile_updates(message: str) -> dict[str, str]:
     for sentence in split_sentences(message):
         if is_question(sentence):
             continue
+        # drop clauses whose subject is another person; split likes from dislikes ("thích X nhưng ghét Y")
+        clauses, about_other = [], False
+        for clause in re.split(r"[,;]|\s+nhưng\s+", sentence):
+            if _THIRD_PARTY.search(clause):
+                about_other = True  # "Đồng nghiệp mình tên Tuấn, sống ở Hà Nội": the next clause is still Tuấn
+            elif about_other and not _FIRST_PERSON.search(clause):
+                continue
+            else:
+                about_other = False
+                clauses.append(clause)
+        if not clauses:
+            continue
+        sentence = ", ".join(c.strip() for c in clauses)
+        liked = ", ".join(c for c in clauses if not _NEGATED_LIKE.search(c))
         if match := _NAME.search(sentence):
             facts["name"] = _clean(match.group(1))
         elif (match := _NAME_IS.search(sentence)) and not (_ROLE.search(sentence) or _ROLE_VN.search(sentence)):
@@ -360,20 +383,20 @@ def extract_profile_updates(message: str) -> dict[str, str]:
             facts["location"] = location
         if profession := _extract_profession(sentence):
             facts["profession"] = profession
-        if match := (_DRINK.search(sentence) or _DRINK_LIKE.search(sentence) or _DRINK_WORD.search(sentence)):
+        if match := (_DRINK.search(liked) or _DRINK_LIKE.search(liked) or _DRINK_WORD.search(liked)):
             facts["favorite_drink"] = _clean(match.group(1))
-        if match := (_FOOD.search(sentence) or _FOOD_LIKE.search(sentence)):
+        if match := (_FOOD.search(liked) or _FOOD_LIKE.search(liked)):
             facts["favorite_food"] = _clean(match.group(1))
         if match := (_PET.search(sentence) or _PET_PLAIN.search(sentence)):
             facts["pet"] = _clean(match.group(1))
-        if match := _HOBBY.search(sentence):
+        if match := _HOBBY.search(liked):
             facts["interests"] = _merge_list(facts.get("interests", ""), _clean(match.group(1)))
         if _STYLE_CONTEXT.search(sentence):
             styles = [label for label, pattern in _STYLE_RULES if pattern.search(sentence)]
             if styles:
                 facts["response_style"] = _merge_list(facts.get("response_style", ""), ", ".join(styles))
-        if _INTEREST_TRIGGER.search(sentence):
-            topics = [label for label, pattern in _INTEREST_RULES if pattern.search(sentence)]
+        if _INTEREST_TRIGGER.search(liked):
+            topics = [label for label, pattern in _INTEREST_RULES if pattern.search(liked)]
             if topics:
                 facts["interests"] = _merge_list(facts.get("interests", ""), ", ".join(topics))
     return facts

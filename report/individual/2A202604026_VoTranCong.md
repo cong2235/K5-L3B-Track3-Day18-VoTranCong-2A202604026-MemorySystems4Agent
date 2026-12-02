@@ -57,7 +57,7 @@ Nguồn: [lab/results/benchmark.txt](../../lab/results/benchmark.txt). Chạy ha
 - **Giới hạn**: so khớp chuỗi không nhận ra ngữ nghĩa, nên câu trả lời liệt kê cả giá trị cũ lẫn mới vẫn có thể được điểm. Kết quả offline do heuristic regex quyết định, không phản ánh chất lượng LLM thật hay hóa đơn. Summary chỉ giữ các fact mà extractor nhận ra, còn tin tức dài chỉ còn snippet 60 ký tự, tức mất chi tiết có chủ đích. Extractor phụ thuộc cách diễn đạt trong dataset (ví dụ chỉ nhận danh sách địa danh và vai trò Latin có từ "engineer/manager…").
 - **Ghi chú dữ liệu**: ở conv-05, câu "Bạn biết DũngCT là ai" được trả lời nghề `backend engineer`. Điều này đúng tại thời điểm đó, vì correction MLOps chỉ đến ở conv-06.
 
-**Bốn test cá nhân bắt buộc + hai test ngoài dataset** ([lab/tests/student/test_agents.py](../../lab/tests/student/test_agents.py)):
+**Bốn test cá nhân bắt buộc + ba test ngoài dataset** ([lab/tests/student/test_agents.py](../../lab/tests/student/test_agents.py)):
 
 1. `test_user_markdown_read_write_edit`: CRUD, chỉ thay lần xuất hiện đầu, trả False khi không tìm thấy, cô lập user, size bằng số byte UTF-8.
 2. `test_compact_trigger`: thread ngắn không compact, thread dài có compact, `Ngọc An` còn trong summary, thread khác độc lập.
@@ -65,10 +65,13 @@ Nguồn: [lab/results/benchmark.txt](../../lab/results/benchmark.txt). Chạy ha
 4. `test_compact_reduces_prompt_load_on_long_thread`: prompt Advanced < một nửa Baseline, token hội thoại hai bên lệch < 2%.
 5. `test_extraction_generalises_beyond_dataset_phrasing` (ngoài dataset): đại từ tôi/em, nghề tiếng Việt, "chuyển từ X vào Y", thành phố ngoài danh sách, và các ca nhiễu (FPT, "đi công tác", "bay ra … họp") không thành fact.
 6. `test_name_without_the_word_ten_is_not_confused_with_a_job`: "Mình là Hùng" là tên, còn "Mình là Product Manager/sinh viên" là nghề.
+7. `test_facts_about_other_people_and_dislikes_are_not_user_facts`: câu về người khác ("Sếp mình tên Minh", "Đồng nghiệp mình tên Tuấn, sống ở Hà Nội") và câu phủ định ("không thích cà phê", "ghét Java") không thành fact của user.
 
-Log: [pytest-core.txt](../../lab/results/pytest-core.txt) (27 passed), [pytest-student.txt](../../lab/results/pytest-student.txt) (13 passed, gồm 7 test bonus ở `test_bonus.py`); chạy toàn bộ `test_lab.py -q`: 60 passed; `check_frozen.py`: 39/39 OK.
+Log: [pytest-core.txt](../../lab/results/pytest-core.txt) (27 passed), [pytest-student.txt](../../lab/results/pytest-student.txt) (14 passed, gồm 7 test bonus ở `test_bonus.py`); chạy toàn bộ `test_lab.py -q`: 61 passed; `check_frozen.py`: 39/39 OK.
 
 **Lỗi đã tìm và sửa**: lần chạy benchmark đầu cho Stress recall 0.67. In hồ sơ ra thì `User.md` hoàn toàn đúng, nên lỗi nằm ở bước trả lời. Câu "Sang thread mới rồi, nhắc lại giúp mình tên, nghề nghiệp…" không kết thúc bằng `?` nên bị coi là câu khẳng định và agent chỉ trả "Mình đã ghi nhận". Tôi thêm mẫu "nhắc lại giúp/cho mình" vào bộ nhận diện truy vấn, sau đó recall Stress lên 1.0 và 27 test core vẫn pass.
+
+**Lỗi thứ hai (tìm bằng ca ngoài dataset)**: "Sếp mình tên là Minh" ghi đè tên user, "Mình không thích cà phê" lưu cà phê thành đồ uống yêu thích. Tôi sửa bằng cách bỏ các mệnh đề có chủ ngữ là người khác ("sếp/bạn/vợ/đồng nghiệp… mình") và tách "thích X nhưng ghét Y". Test end-to-end còn bắt thêm một ca: trong "Đồng nghiệp mình tên Tuấn, sống ở Hà Nội", mệnh đề thứ hai không có chủ ngữ nên vẫn nói về Tuấn, nên mệnh đề không chủ ngữ theo sau phải kế thừa chủ thể "người khác" cho tới khi gặp "mình/tôi". Benchmark và log bonus không đổi sau khi sửa.
 
 ## Bonus và tự đánh giá
 
