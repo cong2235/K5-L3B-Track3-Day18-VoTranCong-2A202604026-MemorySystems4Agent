@@ -1,0 +1,80 @@
+# Báo cáo cá nhân — Day18 Track3: Memory Systems for AI Agent
+
+## Thông tin và cách tái hiện
+
+- Họ và tên: Võ Trần Công
+- MSSV: 2A202604026
+- Link repo: https://github.com/cong2235/K5-L3B-Track3-Day18-VoTranCong-2A202604026-MemorySystems4Agent — commit code đã chạy: **[điền hash sau khi commit]**
+- Môi trường: Python 3.11.5, Windows 11, `.venv` riêng; cài `python -m pip install -r lab/config/requirements.txt` (pytest 8.4.2, tabulate, python-dotenv). Chạy hoàn toàn offline.
+- Tái hiện: `python lab/tools/check_frozen.py`, `python lab/tools/test_lab.py -q`, `python lab/src/benchmark.py`. Log ở `lab/results/`.
+
+## Thiết kế CP1–CP3
+
+**Ba lớp memory** (code ở [lab/src/memory_store.py](../../lab/src/memory_store.py), [agent_advanced.py](../../lab/src/agent_advanced.py)):
+
+1. *Within-session*: `CompactMemoryManager` giữ các message gần nhất theo thread.
+2. *Persistent*: `UserProfileStore` ghi `User.md` riêng từng user, đọc lại được ở instance/thread mới.
+3. *Compact*: khi context (summary + message) vượt `threshold_tokens` và có hơn `keep_messages` message, phần cũ được gộp vào summary, giữ nguyên `keep_messages` message cuối.
+
+- **Estimator**: `ceil(len(text.strip()) / 4)`, 0 cho chuỗi rỗng; dùng chung cho cả hai agent và mọi counter.
+- **Định dạng hồ sơ**: markdown có cấu trúc, mỗi dòng `- <nhãn>: <giá trị>` theo `PROFILE_FIELDS` (tên, nơi ở, nghề, style, quan tâm, đồ uống, món ăn, thú cưng). Fact đơn trị bị ghi đè bởi bản mới nhất; fact dạng danh sách (style, quan tâm) được hợp lại. Chỉ ghi file khi nội dung thật sự đổi.
+- **Correction/nhiễu** (`extract_profile_updates`): bỏ câu hỏi/truy vấn; tách mệnh đề theo dấu phẩy; địa danh chỉ là nơi ở khi đứng sau "ở/tại", loại "không còn ở X", "họp ở X", và mệnh đề chứa "chỉ là/đùa/nơi đi họp". Nghề nghiệp nhận theo tiền tố "làm/là/chuyển sang", loại "không còn làm/là X". Trong cùng message, mệnh đề sau thắng.
+- **Tách user/thread**: mỗi user một thư mục, id không an toàn được chuẩn hóa kèm hash SHA-1 ngắn (hai id khác nhau không đụng file, `../../outside` không thoát root). Compact state tách theo `thread_id`.
+- **Summary kế thừa**: state mỗi thread giữ `facts` tích lũy và tối đa 6 snippet 60 ký tự, nên summary ngắn dần so với lịch sử mà vẫn giữ fact cũ qua nhiều lần compact.
+- **Prompt accounting**: Baseline cộng cả thread mỗi lượt. Advanced cộng `User.md` + summary + recent (đã gồm message hiện tại, không cộng lại).
+- **Phản hồi offline**: một hàm `answer_from_facts` dùng chung. Baseline lấy fact từ chính thread hiện tại, Advanced lấy từ `User.md`, nên chỉ khác phạm vi nhớ. Câu trả lời chỉ chứa giá trị hiện tại trong hồ sơ.
+
+## Hai bảng benchmark CP4
+
+Nguồn: [lab/results/benchmark.txt](../../lab/results/benchmark.txt). Chạy hai lần cho kết quả giống hệt (diff rỗng).
+
+**Standard** (10 conversation, 101 lượt, 14 câu recall)
+
+| Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
+|---|---|---|---|---|---|---|
+| Baseline | 2553 | 11034 | 0 | 1.49 | 0 | 0 |
+| Advanced | 2516 | 19402 | 1 | 5 | 397 | 0 |
+
+**Long-Context Stress** (1 conversation, 16 lượt, 3 câu recall)
+
+| Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
+|---|---|---|---|---|---|---|
+| Baseline | 2626 | 21549 | 0 | 1.5 | 0 | 0 |
+| Advanced | 2629 | 8663 | 1 | 5 | 278 | 9 |
+
+- **Recall**: chuẩn hóa NFC + `casefold()`; đủ chuỗi kỳ vọng = 1, một phần = 0.5, không có = 0; trung bình theo câu.
+- **Quality 0–5** = `5 × (0.7 × coverage + 0.3 × concision)`. `coverage` là tỉ lệ chuỗi kỳ vọng xuất hiện; `concision` = 1 nếu ≤ 40 từ, ngược lại `40 / số từ`. Câu rỗng hoặc `expected` rỗng = 0. Baseline vẫn được ~1.5 điểm vì câu trả lời ngắn, dù sai nội dung.
+- **Token**: "Agent tokens only" cộng user + assistant một lần cho mọi thread (train và recall). "Prompt tokens" cộng toàn bộ context thực dùng mỗi lượt. Compactions cộng mọi thread kể cả recall. Memory growth là tổng size `User.md` của mọi user sau trừ trước.
+- **State sạch**: mỗi agent và mỗi suite dùng `TemporaryDirectory` riêng; mỗi câu recall chạy trong thread mới; `expected_contains` chỉ đi vào hàm chấm.
+
+## Phân tích và test CP5
+
+- **Recall qua instance mới**: Baseline đạt 0 vì thread recall luôn trống. Advanced đạt 1.0 ở cả hai suite vì fact nằm trong `User.md`, và các correction (Đà Nẵng→Huế, backend→MLOps, Huế→Đà Nẵng ở stress) đều ra giá trị mới.
+- **Standard: Advanced tốn prompt hơn (19402 so với 11034)**. Mỗi thread chỉ ~10 lượt nên chưa bao giờ vượt ngưỡng 600 token (0 compaction), trong khi Advanced còn mang thêm `User.md` ở mọi lượt. Đây là chi phí đổi lấy recall 0→1, không phải lỗi.
+- **Stress: Advanced rẻ hơn (8663 so với 21549, giảm ~60%)**. 9 lần compact giữ context có giới hạn trong khi Baseline đọc lại toàn bộ lịch sử mỗi lượt.
+- **Token hội thoại gần như bằng nhau** (2516 so với 2553; 2629 so với 2626): chênh lệch chỉ do độ dài câu trả lời.
+- **Memory growth** là chi phí thật: 397 byte (standard) và 278 byte (stress), tăng theo số fact chứ không theo độ dài hội thoại.
+- **Giới hạn**: so khớp chuỗi không nhận ra ngữ nghĩa, nên câu trả lời liệt kê cả giá trị cũ lẫn mới vẫn có thể được điểm. Kết quả offline do heuristic regex quyết định, không phản ánh chất lượng LLM thật hay hóa đơn. Summary chỉ giữ các fact mà extractor nhận ra, còn tin tức dài chỉ còn snippet 60 ký tự, tức mất chi tiết có chủ đích. Extractor phụ thuộc cách diễn đạt trong dataset (ví dụ chỉ nhận danh sách địa danh và vai trò Latin có từ "engineer/manager…").
+- **Ghi chú dữ liệu**: ở conv-05, câu "Bạn biết DũngCT là ai" được trả lời nghề `backend engineer`. Điều này đúng tại thời điểm đó, vì correction MLOps chỉ đến ở conv-06.
+
+**Bốn test cá nhân bắt buộc + một test ngoài dataset** ([lab/tests/student/test_agents.py](../../lab/tests/student/test_agents.py)):
+
+1. `test_user_markdown_read_write_edit`: CRUD, chỉ thay lần xuất hiện đầu, trả False khi không tìm thấy, cô lập user, size bằng số byte UTF-8.
+2. `test_compact_trigger`: thread ngắn không compact, thread dài có compact, `Ngọc An` còn trong summary, thread khác độc lập.
+3. `test_cross_session_recall`: instance và thread mới nhớ tên/nơi ở, Baseline thì không; correction thay giá trị cũ và một câu hỏi nhắc nơi cũ không ghi đè hồ sơ.
+4. `test_compact_reduces_prompt_load_on_long_thread`: prompt Advanced < một nửa Baseline, token hội thoại hai bên lệch < 2%.
+5. `test_extraction_generalises_beyond_dataset_phrasing` (ngoài dataset): đại từ tôi/em, nghề tiếng Việt, "chuyển từ X vào Y", thành phố ngoài danh sách, và các ca nhiễu (FPT, "đi công tác", "bay ra … họp") không thành fact.
+
+Log: [pytest-core.txt](../../lab/results/pytest-core.txt) (27 passed), [pytest-student.txt](../../lab/results/pytest-student.txt) (5 passed); chạy toàn bộ `test_lab.py -q`: 52 passed; `check_frozen.py`: 39/39 OK.
+
+**Lỗi đã tìm và sửa**: lần chạy benchmark đầu cho Stress recall 0.67. In hồ sơ ra thì `User.md` hoàn toàn đúng, nên lỗi nằm ở bước trả lời. Câu "Sang thread mới rồi, nhắc lại giúp mình tên, nghề nghiệp…" không kết thúc bằng `?` nên bị coi là câu khẳng định và agent chỉ trả "Mình đã ghi nhận". Tôi thêm mẫu "nhắc lại giúp/cho mình" vào bộ nhận diện truy vấn, sau đó recall Stress lên 1.0 và 27 test core vẫn pass.
+
+## Bonus và tự đánh giá
+
+Không thực hiện bonus (không dùng live mode, không dùng LLM thật). Tự chấm C1–C10 theo [RUBRIC](../../docs/RUBRIC.md): **[điền sau khi đối chiếu rubric]**.
+
+## AI, tài liệu tham khảo và khó khăn
+
+- **Công cụ AI**: Claude Code (Claude Sonnet 5.5) hỗ trợ đọc đề, viết code CP1–CP5 và soạn báo cáo. Tôi kiểm chứng bằng test cố định, bốn test cá nhân, chạy benchmark hai lần và tự đọc hồ sơ/câu trả lời cho từng conversation.
+- **Tài liệu**: các file trong `docs/` của đề bài (contracts, student_guide, SUBMISSION).
+- **Khó khăn/quyết định**: chọn hồ sơ có cấu trúc để câu trả lời chỉ dùng giá trị hiện tại; tách mệnh đề theo dấu phẩy để xử lý correction và nhiễu trong cùng một câu; dùng hash cho id đã chuẩn hóa để hai user không dùng chung file; giữ snippet ngắn để summary luôn nhỏ hơn lịch sử bị nén.
