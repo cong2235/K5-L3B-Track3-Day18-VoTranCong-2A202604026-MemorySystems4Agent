@@ -152,6 +152,11 @@ _NAME = re.compile(
     r"(?=\s+(?:và|nhưng|hiện|đang|ở|sống|làm|nhé|nha|nhá|ạ|đó)\b|[,.;!?]|$)",
     re.I,
 )
+# Capitalised words right after "mình là": a name, unless it is a job title (checked by the caller).
+_NAME_IS = re.compile(
+    r"(?i:(?:\bgọi\s+)?(?:mình|tôi|em|tớ))\s+(?i:là)\s+([A-ZĐ][\wÀ-ỹ]*(?:\s+[A-ZĐ][\wÀ-ỹ]*){0,3})"
+    r"(?=\s+(?:và|nhé|nha|đang|hiện|ở|sống|làm)\b|[,.;!?]|$)"
+)
 # Locations: "ở/tại X", or a move verb ("chuyển/dọn ... về/đến/vào X"); "từ X"/"họp ở X"/"không còn ở X" are not.
 _LOC_NEGATIVE = re.compile(
     r"(?:không(?:\s+còn)?(?:\s+(?:sống|làm việc))?|(?:họp|công tác|du lịch|chơi))\s+(?:ở|tại)\s*$", re.I
@@ -293,6 +298,8 @@ def extract_profile_updates(message: str) -> dict[str, str]:
             continue
         if match := _NAME.search(sentence):
             facts["name"] = _clean(match.group(1))
+        elif (match := _NAME_IS.search(sentence)) and not (_ROLE.search(sentence) or _ROLE_VN.search(sentence)):
+            facts["name"] = _clean(match.group(1))  # "Mình là Hùng." / "Gọi mình là Hùng."
         if location := _extract_location(sentence):
             facts["location"] = location
         if profession := _extract_profession(sentence):

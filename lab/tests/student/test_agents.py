@@ -118,3 +118,12 @@ def test_extraction_generalises_beyond_dataset_phrasing() -> None:
     assert extract("Hà Nội chỉ là nơi mình đi công tác.") == {}
     assert extract("Mình ở Huế nhưng tuần sau bay ra Hà Nội họp.") == {"location": "Huế"}
     assert extract("Hiện tại mình làm nghề gì?") == {}
+
+
+def test_name_without_the_word_ten_is_not_confused_with_a_job() -> None:
+    from memory_store import extract_profile_updates as extract
+
+    assert extract("Mình là Hùng.") == {"name": "Hùng"}
+    assert extract("Gọi mình là Hùng Nguyễn nhé.") == {"name": "Hùng Nguyễn"}
+    assert extract("Mình là Product Manager.") == {"profession": "Product Manager"}
+    assert extract("Mình là sinh viên.") == {"profession": "sinh viên"}
