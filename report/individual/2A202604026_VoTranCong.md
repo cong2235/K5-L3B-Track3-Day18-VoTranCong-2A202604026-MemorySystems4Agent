@@ -4,7 +4,7 @@
 
 - Họ và tên: Võ Trần Công
 - MSSV: 2A202604026
-- Link repo: https://github.com/cong2235/K5-L3B-Track3-Day18-VoTranCong-2A202604026-MemorySystems4Agent — commit code đã chạy: **[điền hash sau khi commit]**
+- Link repo: https://github.com/cong2235/K5-L3B-Track3-Day18-VoTranCong-2A202604026-MemorySystems4Agent — commit code đã chạy: `01ccdd4`
 - Môi trường: Python 3.11.5, Windows 11, `.venv` riêng; cài `python -m pip install -r lab/config/requirements.txt` (pytest 8.4.2, tabulate, python-dotenv). Chạy hoàn toàn offline.
 - Tái hiện: `python lab/tools/check_frozen.py`, `python lab/tools/test_lab.py -q`, `python lab/src/benchmark.py`. Log ở `lab/results/`.
 
@@ -57,21 +57,37 @@ Nguồn: [lab/results/benchmark.txt](../../lab/results/benchmark.txt). Chạy ha
 - **Giới hạn**: so khớp chuỗi không nhận ra ngữ nghĩa, nên câu trả lời liệt kê cả giá trị cũ lẫn mới vẫn có thể được điểm. Kết quả offline do heuristic regex quyết định, không phản ánh chất lượng LLM thật hay hóa đơn. Summary chỉ giữ các fact mà extractor nhận ra, còn tin tức dài chỉ còn snippet 60 ký tự, tức mất chi tiết có chủ đích. Extractor phụ thuộc cách diễn đạt trong dataset (ví dụ chỉ nhận danh sách địa danh và vai trò Latin có từ "engineer/manager…").
 - **Ghi chú dữ liệu**: ở conv-05, câu "Bạn biết DũngCT là ai" được trả lời nghề `backend engineer`. Điều này đúng tại thời điểm đó, vì correction MLOps chỉ đến ở conv-06.
 
-**Bốn test cá nhân bắt buộc + một test ngoài dataset** ([lab/tests/student/test_agents.py](../../lab/tests/student/test_agents.py)):
+**Bốn test cá nhân bắt buộc + hai test ngoài dataset** ([lab/tests/student/test_agents.py](../../lab/tests/student/test_agents.py)):
 
 1. `test_user_markdown_read_write_edit`: CRUD, chỉ thay lần xuất hiện đầu, trả False khi không tìm thấy, cô lập user, size bằng số byte UTF-8.
 2. `test_compact_trigger`: thread ngắn không compact, thread dài có compact, `Ngọc An` còn trong summary, thread khác độc lập.
 3. `test_cross_session_recall`: instance và thread mới nhớ tên/nơi ở, Baseline thì không; correction thay giá trị cũ và một câu hỏi nhắc nơi cũ không ghi đè hồ sơ.
 4. `test_compact_reduces_prompt_load_on_long_thread`: prompt Advanced < một nửa Baseline, token hội thoại hai bên lệch < 2%.
 5. `test_extraction_generalises_beyond_dataset_phrasing` (ngoài dataset): đại từ tôi/em, nghề tiếng Việt, "chuyển từ X vào Y", thành phố ngoài danh sách, và các ca nhiễu (FPT, "đi công tác", "bay ra … họp") không thành fact.
+6. `test_name_without_the_word_ten_is_not_confused_with_a_job`: "Mình là Hùng" là tên, còn "Mình là Product Manager/sinh viên" là nghề.
 
-Log: [pytest-core.txt](../../lab/results/pytest-core.txt) (27 passed), [pytest-student.txt](../../lab/results/pytest-student.txt) (5 passed); chạy toàn bộ `test_lab.py -q`: 52 passed; `check_frozen.py`: 39/39 OK.
+Log: [pytest-core.txt](../../lab/results/pytest-core.txt) (27 passed), [pytest-student.txt](../../lab/results/pytest-student.txt) (6 passed); chạy toàn bộ `test_lab.py -q`: 53 passed; `check_frozen.py`: 39/39 OK.
 
 **Lỗi đã tìm và sửa**: lần chạy benchmark đầu cho Stress recall 0.67. In hồ sơ ra thì `User.md` hoàn toàn đúng, nên lỗi nằm ở bước trả lời. Câu "Sang thread mới rồi, nhắc lại giúp mình tên, nghề nghiệp…" không kết thúc bằng `?` nên bị coi là câu khẳng định và agent chỉ trả "Mình đã ghi nhận". Tôi thêm mẫu "nhắc lại giúp/cho mình" vào bộ nhận diện truy vấn, sau đó recall Stress lên 1.0 và 27 test core vẫn pass.
 
 ## Bonus và tự đánh giá
 
-Không thực hiện bonus (không dùng live mode, không dùng LLM thật). Tự chấm C1–C10 theo [RUBRIC](../../docs/RUBRIC.md): **[điền sau khi đối chiếu rubric]**.
+Không thực hiện bonus (không dùng live mode, không dùng LLM thật). Tự chấm theo [RUBRIC](../../docs/RUBRIC.md), chỉ tính phần có bằng chứng chạy: bắt buộc **~90/100**, bonus **0/10**.
+
+| Mã | Điểm tự chấm | Lý do chính |
+|---|---:|---|
+| C1 | 5/5 | Estimator `ceil(len/4)`, 0 cho chuỗi rỗng, dùng chung |
+| C2 | 10/10 | CRUD, edit một lần, id chuẩn hóa + hash, test path/isolation pass |
+| C3 | 14/15 | Giữ recent, summary kế thừa fact, prompt giảm ~60% ở stress; summary chỉ giữ fact extractor nhận ra |
+| C4 | 10/10 | Nhớ cùng thread, quên thread mới, không tạo `User.md` |
+| C5 | 13/15 | Recall 1.0 qua instance mới; extractor dựa regex nên có thể sót cách nói lạ |
+| C6 | 8/10 | Correction/nhiễu/tách user đúng trên dataset và ca ngoài dataset; chưa có độ tin cậy (không làm B1) |
+| C7 | 9/10 | Công thức quality đơn giản (coverage + brevity), không đo ngữ nghĩa |
+| C8 | 10/10 | Recall ngay sau từng conversation, thread mới, state sạch, lặp lại được |
+| C9 | 5/5 | 6 test có assertion thật |
+| C10 | 9/10 | Đủ hai bảng, trade-off, giới hạn, AI/nguồn; log gắn commit `01ccdd4` |
+
+Phần còn thiếu: không làm bonus; extractor chưa hiểu ngữ nghĩa; câu trả lời có thể liệt kê cả giá trị cũ/mới vẫn được điểm chuỗi (đã tránh trong thiết kế bằng cách chỉ trả giá trị hiện tại).
 
 ## AI, tài liệu tham khảo và khó khăn
 
