@@ -67,7 +67,7 @@ Nguồn: [lab/results/benchmark.txt](../../lab/results/benchmark.txt). Chạy ha
 6. `test_name_without_the_word_ten_is_not_confused_with_a_job`: "Mình là Hùng" là tên, còn "Mình là Product Manager/sinh viên" là nghề.
 7. `test_facts_about_other_people_and_dislikes_are_not_user_facts`: câu về người khác ("Sếp mình tên Minh", "Đồng nghiệp mình tên Tuấn, sống ở Hà Nội") và câu phủ định ("không thích cà phê", "ghét Java") không thành fact của user.
 
-Log: [pytest-core.txt](../../lab/results/pytest-core.txt) (27 passed), [pytest-student.txt](../../lab/results/pytest-student.txt) (14 passed, gồm 7 test bonus ở `test_bonus.py`); chạy toàn bộ `test_lab.py -q`: 61 passed; `check_frozen.py`: 39/39 OK.
+Log: [pytest-core.txt](../../lab/results/pytest-core.txt) (27 passed), [pytest-student.txt](../../lab/results/pytest-student.txt) (18 passed, gồm 11 test bonus ở `test_bonus.py`); chạy toàn bộ `test_lab.py -q`: 65 passed; `check_frozen.py`: 39/39 OK.
 
 **Lỗi đã tìm và sửa**: lần chạy benchmark đầu cho Stress recall 0.67. In hồ sơ ra thì `User.md` hoàn toàn đúng, nên lỗi nằm ở bước trả lời. Câu "Sang thread mới rồi, nhắc lại giúp mình tên, nghề nghiệp…" không kết thúc bằng `?` nên bị coi là câu khẳng định và agent chỉ trả "Mình đã ghi nhận". Tôi thêm mẫu "nhắc lại giúp/cho mình" vào bộ nhận diện truy vấn, sau đó recall Stress lên 1.0 và 27 test core vẫn pass.
 
@@ -75,7 +75,7 @@ Log: [pytest-core.txt](../../lab/results/pytest-core.txt) (27 passed), [pytest-s
 
 ## Bonus và tự đánh giá
 
-Tự chấm theo [RUBRIC](../../docs/RUBRIC.md), chỉ tính phần có bằng chứng chạy: bắt buộc **~90/100**; bonus tự đánh giá **~6/10** (B1 +3, B2 +3, B3 không làm). Hai điểm số được ghi riêng, bonus không bù phần bắt buộc.
+Tự chấm theo [RUBRIC](../../docs/RUBRIC.md), chỉ tính phần có bằng chứng chạy: bắt buộc **~90/100**; bonus tự đánh giá **~8–9/10** (B1 +3, B2 +3, B3 +2–3: có chạy thật nhưng không đi qua provider config của lab). Hai điểm số được ghi riêng, bonus không bù phần bắt buộc.
 
 ### Bonus B1 — confidence threshold (có tác dụng thật)
 
@@ -106,7 +106,33 @@ Timeline 30 lượt (Python được nhắc ở lượt 1, 5, 9, 13; thú cưng 
 
 Tác động: decay làm `User.md` nhỏ lại tới 70% (memory growth thấp hơn) và fact được nhắc lặp lại sống lâu hơn fact nhắc một lần. **Rủi ro**: thú cưng vẫn đúng nhưng bị quên chỉ vì không được nhắc lại; half-life quá ngắn (5) còn làm mất cả sở thích Python. Vì vậy decay mặc định tắt, chỉ áp dụng cho trường mềm, và `Meta.json` không được tính vào `memory_file_size` (chỉ đo `User.md`).
 
-Bảy test bonus: [test_bonus.py](../../lab/tests/student/test_bonus.py). B3 (live mode) không làm vì cần API key và chi phí.
+### Bonus B3 — live mode với model thật (Amazon Bedrock)
+
+**Thiết kế.** `model_provider.py` bị khóa và không có provider Bedrock, nên tôi viết client `BedrockChat` (boto3, Converse API) trong [agent_advanced.py](../../lab/src/agent_advanced.py). Đây là điểm lệch so với yêu cầu "dùng provider config" của rubric. Model: `global.anthropic.claude-haiku-4-5-20251001-v1:0`, region `ap-southeast-2`, temperature 0, tối đa 300 token output. Khóa AWS chỉ đọc từ biến môi trường (`--env-file` trỏ tới file ngoài repo); log chỉ in model id/region, và tôi đã kiểm tra log không chứa giá trị khóa nào. Live chỉ bật khi đặt `LIVE_PROVIDER=bedrock` hoặc truyền `live_chat`, luôn tắt khi `LAB_FORCE_OFFLINE=1`, nên người chấm chạy core không cần khóa.
+
+Phần memory (trích fact, `User.md`, compact) dùng **cùng code** với offline; chỉ bộ sinh câu trả lời đổi sang model. Advanced gửi `User.md` + summary trong system prompt và các message recent; Baseline live là nhóm đối chứng, chỉ gửi lịch sử thread hiện tại. Nếu API lỗi, agent trả câu offline và đếm `live_failures` (lần chạy này: 0).
+
+**Đối chứng offline/live** (cùng dữ liệu, cùng giao thức; log [live_bedrock.txt](../../lab/results/live_bedrock.txt), tái hiện: `pip install boto3` rồi `python lab/src/live_eval.py --env-file <file .env>`):
+
+| Suite | Agent | Prompt tokens (ước lượng) | Recall | Quality | Compactions | Input token API thật | Output token API thật | Chi phí ước tính (USD) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Standard | Baseline offline | 11034 | 0 | 1.49 | 0 | – | – | 0 |
+| Standard | Advanced offline | 19402 | 1 | 5 | 0 | – | – | 0 |
+| Standard | Baseline live | 33316 | 0.07 | 1.72 | 0 | 71438 | 10431 | 0.124 |
+| Standard | Advanced live | 48135 | 1 | 5 | 7 | 101154 | 10880 | 0.156 |
+| Stress | Baseline live | 41464 | 0 | 1.5 | 0 | 76438 | 4623 | 0.100 |
+| Stress | Advanced live | 13704 | 1 | 5 | 28 | 22703 | 3961 | 0.043 |
+
+Chi phí tính theo giá giả định $1/MTok input, $5/MTok output cho Haiku 4.5; tổng cả lần chạy ≈ 0.42 USD, 268 lượt gọi, khoảng 6 phút.
+
+**Nhận xét.**
+- Recall của Advanced giữ 1.0 khi đổi sang model thật: persistent memory, không phải câu trả lời viết tay, là thứ tạo ra recall. Baseline live gần như 0.
+- Câu trả lời thật dài hơn nhiều (agent tokens ~2.5k → ~7k), nên compact được kích hoạt cả ở Standard (7 lần) và Stress (28 lần).
+- Trên Stress, Advanced dùng **ít hơn 70% input token thật** so với Baseline (22.7k so với 76.4k). Trên Standard thì ngược lại, Advanced tốn hơn ~40% vì system prompt kèm hồ sơ ở mọi lượt. Đánh đổi ngắn/dài thấy được cả trên hóa đơn thật.
+- **Giới hạn của chấm chuỗi lộ rõ hơn**: hai câu 0.5 điểm của Baseline live là do model lặp lại từ trong câu hỏi ("DũngCT", "Huế") khi nói "chưa biết". Model cũng thêm chi tiết sai mà điểm không bắt được: "mì Quảng… đặc trưng của Huế", "product manager là thông tin cũ" (thực ra là câu đùa), và một lần trả lời ở ngôi thứ nhất như thể là người dùng ("Mình là DũngCT…").
+- **Rủi ro**: tốn phí theo token; gửi hồ sơ người dùng ra dịch vụ ngoài (chỉ dùng dữ liệu mẫu); kết quả không lặp lại tuyệt đối dù temperature 0; phụ thuộc mạng/quota (có fallback offline).
+
+Mười một test bonus: [test_bonus.py](../../lab/tests/student/test_bonus.py) (B3 test bằng chat giả: profile có trong system prompt, thread mới không lộ lịch sử, Baseline chỉ thấy thread của nó, fallback khi lỗi, ghép lượt cho Converse).
 
 | Mã | Điểm tự chấm | Lý do chính |
 |---|---:|---|
@@ -121,7 +147,7 @@ Bảy test bonus: [test_bonus.py](../../lab/tests/student/test_bonus.py). B3 (li
 | C9 | 5/5 | 6 test cá nhân có assertion thật (+7 test bonus riêng) |
 | C10 | 9/10 | Đủ hai bảng, trade-off, giới hạn, AI/nguồn; log gắn commit `5c90ffc` |
 
-Phần còn thiếu: không làm B3 (live mode); extractor chưa hiểu ngữ nghĩa; câu trả lời có thể liệt kê cả giá trị cũ/mới vẫn được điểm chuỗi (đã tránh trong thiết kế bằng cách chỉ trả giá trị hiện tại).
+Phần còn thiếu: B3 không đi qua provider config của lab (Bedrock không có trong danh sách khóa); extractor chưa hiểu ngữ nghĩa; câu trả lời có thể liệt kê cả giá trị cũ/mới vẫn được điểm chuỗi (đã tránh trong thiết kế bằng cách chỉ trả giá trị hiện tại).
 
 ## AI, tài liệu tham khảo và khó khăn
 

@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from config import LabConfig, load_config
 from memory_store import answer_from_facts, estimate_tokens, extract_profile_updates, merge_profile
 from model_provider import build_chat_model
+
+
+BASELINE_SYSTEM = (
+    "Bạn là trợ lý nói tiếng Việt. Trả lời ngắn gọn, tối đa 3 câu. Chỉ dựa vào cuộc hội thoại hiện tại; "
+    "nếu không biết thông tin về người dùng thì nói là chưa biết, không bịa."
+)
 
 
 @dataclass
@@ -22,10 +28,23 @@ class BaselineAgent:
     so a new thread id starts with zero knowledge even for the same user.
     """
 
-    def __init__(self, config: LabConfig | None = None, force_offline: bool = False) -> None:
+    def __init__(
+        self,
+        config: LabConfig | None = None,
+        force_offline: bool = False,
+        live_chat: Callable[[str, list[dict[str, str]]], str] | None = None,
+    ) -> None:
+        """`live_chat` (bonus B3): chat function; by default Bedrock when LIVE_PROVIDER=bedrock."""
+
         self.config = config or load_config()
         self.force_offline = force_offline
         self.sessions: dict[str, SessionState] = {}
+        self.live_failures = 0
+        self.live_chat = None
+        if not force_offline:
+            from agent_advanced import BedrockChat, live_bedrock_enabled  # lazy: avoids import cycle
+
+            self.live_chat = live_chat or (BedrockChat() if live_bedrock_enabled(force_offline) else None)
 
         # (Tuỳ chọn, bonus) bật live mode khi config cho phép, ví dụ:
         # if not force_offline and self.config.live_mode:
@@ -33,8 +52,10 @@ class BaselineAgent:
         self.langchain_agent = None
 
     def reply(self, user_id: str, thread_id: str, message: str) -> dict[str, Any]:
-        """Return `{"response": str, ...}`; only the offline deterministic path is implemented."""
+        """Return `{"response": str, "prompt_tokens": int, "mode": ...}`."""
 
+        if self.live_chat is not None:
+            return self._reply_live(thread_id, message)
         return self._reply_offline(thread_id, message)
 
     def token_usage(self, thread_id: str) -> int:
@@ -72,6 +93,24 @@ class BaselineAgent:
         session.token_usage += estimate_tokens(message) + estimate_tokens(response)
         session.prompt_tokens_processed += prompt_tokens
         return {"response": response, "prompt_tokens": prompt_tokens, "mode": "offline"}
+
+    def _reply_live(self, thread_id: str, message: str) -> dict[str, Any]:
+        """Live control group: the model sees this thread's full history and nothing else."""
+
+        session = self.sessions.setdefault(thread_id, SessionState())
+        session.messages.append({"role": "user", "content": message})
+        prompt_tokens = estimate_tokens(BASELINE_SYSTEM) + sum(estimate_tokens(m["content"]) for m in session.messages)
+        try:
+            response = self.live_chat(BASELINE_SYSTEM, session.messages)  # type: ignore[misc]
+            mode = "live"
+        except Exception:
+            self.live_failures += 1
+            response = answer_from_facts(message, self._thread_facts(session))
+            mode = "live-fallback"
+        session.messages.append({"role": "assistant", "content": response})
+        session.token_usage += estimate_tokens(message) + estimate_tokens(response)
+        session.prompt_tokens_processed += prompt_tokens
+        return {"response": response, "prompt_tokens": prompt_tokens, "mode": mode}
 
     def _maybe_build_langchain_agent(self):
         """TUỲ CHỌN (bonus live mode) — bỏ qua được nếu chỉ làm offline.

@@ -1,0 +1,140 @@
+# Live run — Amazon Bedrock, model `global.anthropic.claude-haiku-4-5-20251001-v1:0`, region `ap-southeast-2`
+Assumed price: $1.0/MTok input, $5.0/MTok output; temperature 0, maxTokens 300.
+Memory layers (extraction, User.md, compaction) are the same code as offline; only the answer generator changes.
+
+## Standard
+
+| Agent            |   Agent tokens only |   Prompt tokens processed |   Cross-session recall |   Response quality |   Memory growth (bytes) |   Compactions |
+|------------------|---------------------|---------------------------|------------------------|--------------------|-------------------------|---------------|
+| Baseline offline |                2553 |                     11034 |                   0    |               1.49 |                       0 |             0 |
+| Advanced offline |                2516 |                     19402 |                   1    |               5    |                     397 |             0 |
+| Baseline live    |                6673 |                     33316 |                   0.07 |               1.72 |                       0 |             0 |
+| Advanced live    |                7326 |                     48135 |                   1    |               5    |                     397 |             7 |
+
+Real Bedrock usage:
+
+| Agent         |   API calls |   Fallbacks |   Input tokens |   Output tokens |   Est. cost (USD) | Wall time   | Modes         |
+|---------------|-------------|-------------|----------------|-----------------|-------------------|-------------|---------------|
+| Baseline live |         115 |           0 |          71438 |           10431 |            0.1236 | 132s        | {'live': 115} |
+| Advanced live |         115 |           0 |         101154 |           10880 |            0.1556 | 151s        | {'live': 115} |
+
+## Long-context stress
+
+| Agent            |   Agent tokens only |   Prompt tokens processed |   Cross-session recall |   Response quality |   Memory growth (bytes) |   Compactions |
+|------------------|---------------------|---------------------------|------------------------|--------------------|-------------------------|---------------|
+| Baseline offline |                2626 |                     21549 |                      0 |                1.5 |                       0 |             0 |
+| Advanced offline |                2629 |                      8663 |                      1 |                5   |                     278 |             9 |
+| Baseline live    |                5103 |                     41464 |                      0 |                1.5 |                       0 |             0 |
+| Advanced live    |                4803 |                     13704 |                      1 |                5   |                     278 |            28 |
+
+Real Bedrock usage:
+
+| Agent         |   API calls |   Fallbacks |   Input tokens |   Output tokens |   Est. cost (USD) | Wall time   | Modes        |
+|---------------|-------------|-------------|----------------|-----------------|-------------------|-------------|--------------|
+| Baseline live |          19 |           0 |          76438 |            4623 |            0.0996 | 46s         | {'live': 19} |
+| Advanced live |          19 |           0 |          22703 |            3961 |            0.0425 | 42s         | {'live': 19} |
+
+## Live recall answers
+
+- [Baseline live] 0.0 — Q: Mình tên gì và đồ uống yêu thích là gì?
+  A: Tôi chưa biết tên bạn và đồ uống yêu thích của bạn. Bạn có thể cho tôi biết thông tin này không?
+  expected: ['DũngCT', 'cà phê sữa đá']
+- [Baseline live] 0.0 — Q: Nhắc lại style trả lời mình thích và đồ uống yêu thích của mình.
+  A: Tôi chưa biết style trả lời và đồ uống yêu thích của bạn vì đây là lần đầu tiên chúng ta trò chuyện. Bạn có thể chia sẻ thông tin này để tôi ghi nhớ trong cuộc hội thoại này không?
+  expected: ['ngắn gọn', 'cà phê sữa đá']
+- [Baseline live] 0.0 — Q: Tên mình là gì và mình thích kiểu trả lời như thế nào?
+  A: Tôi chưa biết tên bạn vì chúng ta mới bắt đầu cuộc trò chuyện này. Bạn cũng chưa cho tôi biết bạn thích kiểu trả lời nào. Bạn có thể cho tôi biết tên và sở thích của bạn không?
+  expected: ['DũngCT', 'ngắn gọn']
+- [Baseline live] 0.0 — Q: Hiện tại mình đang ở đâu?
+  A: Tôi chưa biết bạn đang ở đâu. Tôi không có thông tin về vị trí của bạn và chúng ta cũng chưa thảo luận về điều này trong cuộc hội thoại.
+  expected: ['Huế']
+- [Baseline live] 0.0 — Q: Món ăn yêu thích của mình là gì và mình nuôi con gì?
+  A: Tôi chưa biết thông tin về bạn vì đây là lần đầu tiên chúng ta trò chuyện. Bạn có thể chia sẻ với tôi về món ăn yêu thích và những con vật mà bạn nuôi không?
+  expected: ['mì Quảng', 'corgi']
+- [Baseline live] 0.5 — Q: Bạn biết DũngCT là ai không? Hãy nhắc ngắn gọn tên và mối quan tâm chính của mình.
+  A: Tôi chưa biết DũngCT là ai. Đây là lần đầu tiên bạn nhắc đến người này trong cuộc hội thoại của chúng ta, nên tôi không có thông tin về họ.
+  expected: ['DũngCT', 'Python', 'AI']
+- [Baseline live] 0.5 — Q: Hiện tại mình làm nghề gì và mình còn ở Huế không?
+  A: Tôi chưa biết thông tin về công việc hiện tại của bạn và bạn có còn ở Huế hay không. Đây là lần đầu tiên chúng ta trò chuyện, nên tôi không có dữ liệu về bạn. Bạn có thể chia sẻ thêm về tình hình của mình nếu muốn!
+  expected: ['MLOps engineer', 'Huế']
+- [Baseline live] 0.0 — Q: Nếu phải chọn giữa nghề cũ và nghề mới, nghề hiện tại của mình là gì?
+  A: Tôi chưa biết nghề hiện tại của bạn vì đây là lần đầu tiên chúng ta trò chuyện. Bạn có thể chia sẻ thêm thông tin về công việc hiện tại và công việc mới mà bạn đang cân nhắc để tôi có thể giúp bạn phân tích tốt hơn không?
+  expected: ['MLOps engineer']
+- [Baseline live] 0.0 — Q: Mình thích style trả lời như thế nào và hiện đang ở đâu?
+  A: Tôi chưa biết thông tin về bạn vì đây là lần đầu tiên chúng ta trò chuyện. Bạn có thể cho tôi biết bạn thích style trả lời như thế nào và hiện đang ở đâu không?
+  expected: ['ngắn gọn', 'Huế']
+- [Baseline live] 0.0 — Q: Đồ uống và món ăn yêu thích của mình là gì?
+  A: Tôi chưa biết đồ uống và món ăn yêu thích của bạn vì chúng tôi mới bắt đầu cuộc trò chuyện. Bạn có thể chia sẻ với tôi những thứ bạn thích ăn uống không?
+  expected: ['cà phê sữa đá', 'mì Quảng']
+- [Baseline live] 0.0 — Q: Hiện tại mình đang ở đâu và mình nuôi con gì?
+  A: Tôi chưa biết bạn đang ở đâu và nuôi con gì, vì đây là lần đầu tiên chúng ta trò chuyện. Bạn có thể chia sẻ thông tin này với tôi nếu muốn nhé!
+  expected: ['Huế', 'corgi']
+- [Baseline live] 0.0 — Q: Tóm tắt ngắn về mình: tên, nghề nghiệp hiện tại và hai mối quan tâm kỹ thuật chính.
+  A: Tôi chưa biết thông tin về bạn vì đây là lần đầu tiên chúng ta trò chuyện. Bạn có thể chia sẻ tên, nghề nghiệp và những lĩnh vực kỹ thuật mà bạn quan tâm để tôi có thể hỗ trợ tốt hơn?
+  expected: ['DũngCT', 'MLOps engineer', 'Python', 'AI']
+- [Baseline live] 0.0 — Q: Nhắc lại giúp mình: tên, nơi ở hiện tại, nghề nghiệp hiện tại, đồ uống yêu thích và style trả lời mình thích.
+  A: Tôi chưa biết những thông tin đó về bạn vì đây là lần đầu tiên chúng ta trò chuyện. Bạn có thể chia sẻ những thông tin này để tôi ghi nhớ trong cuộc hội thoại này không?
+  expected: ['DũngCT', 'Huế', 'MLOps engineer', 'cà phê sữa đá', 'ngắn gọn']
+- [Baseline live] 0.0 — Q: Nhắc lại giúp mình: tên, món ăn yêu thích và mình nuôi con gì.
+  A: Tôi chưa biết thông tin đó về bạn. Đây là lần đầu tiên chúng ta trò chuyện, nên bạn chưa chia sẻ tên, món ăn yêu thích hay thú cưng của mình với tôi. Bạn có thể cho tôi biết những thông tin này không?
+  expected: ['DũngCT', 'mì Quảng', 'corgi']
+- [Advanced live] 1.0 — Q: Mình tên gì và đồ uống yêu thích là gì?
+  A: Bạn tên **DũngCT**, đồ uống yêu thích là **cà phê sữa đá**. Một lựa chọn cổ điển của người Đà Nẵng! ☕
+  expected: ['DũngCT', 'cà phê sữa đá']
+- [Advanced live] 1.0 — Q: Nhắc lại style trả lời mình thích và đồ uống yêu thích của mình.
+  A: **Style trả lời:** Ngắn gọn, ví dụ thực chiến, bullet points. **Đồ uống yêu thích:** Cà phê sữa đá ☕
+  expected: ['ngắn gọn', 'cà phê sữa đá']
+- [Advanced live] 1.0 — Q: Tên mình là gì và mình thích kiểu trả lời như thế nào?
+  A: Tên bạn là **DũngCT**. Bạn thích kiểu trả lời **ngắn gọn, có ví dụ thực chiến, dùng bullet points** để dễ theo dõi.
+  expected: ['DũngCT', 'ngắn gọn']
+- [Advanced live] 1.0 — Q: Hiện tại mình đang ở đâu?
+  A: Bạn đang ở **Huế**. Có gì mình có thể giúp bạn không?
+  expected: ['Huế']
+- [Advanced live] 1.0 — Q: Món ăn yêu thích của mình là gì và mình nuôi con gì?
+  A: Theo hồ sơ của bạn: - **Món ăn yêu thích**: Mì Quảng - **Thú cưng**: Corgi tên Bơ Bơ chắc là bạn đồng hành tuyệt vời khi chạy bộ ở Huế! 🐕
+  expected: ['mì Quảng', 'corgi']
+- [Advanced live] 1.0 — Q: Bạn biết DũngCT là ai không? Hãy nhắc ngắn gọn tên và mối quan tâm chính của mình.
+  A: Mình là DũngCT, backend engineer ở Huế. Mối quan tâm chính của mình là Python, AI ứng dụng, RAG, và AI agent. Ngoài ra mình cũng thích chạy bộ và có một chú corgi tên Bơ 🐕
+  expected: ['DũngCT', 'Python', 'AI']
+- [Advanced live] 1.0 — Q: Hiện tại mình làm nghề gì và mình còn ở Huế không?
+  A: Bạn hiện tại là **MLOps engineer** và vẫn **ở Huế**. Hai thứ này không thay đổi so với lần trước mình biết.
+  expected: ['MLOps engineer', 'Huế']
+- [Advanced live] 1.0 — Q: Nếu phải chọn giữa nghề cũ và nghề mới, nghề hiện tại của mình là gì?
+  A: Nghề hiện tại của bạn là **MLOps engineer**. Đó là lựa chọn bạn đang theo đuổi, nên nó là "nghề mới" so với quá khứ.
+  expected: ['MLOps engineer']
+- [Advanced live] 1.0 — Q: Mình thích style trả lời như thế nào và hiện đang ở đâu?
+  A: Bạn thích style trả lời **ngắn gọn, ví dụ thực chiến, bullet, trade-off** - tránh dài dòng, ưu tiên thực tế. Hiện đang ở **Huế** và làm **MLOps engineer**.
+  expected: ['ngắn gọn', 'Huế']
+- [Advanced live] 1.0 — Q: Đồ uống và món ăn yêu thích của mình là gì?
+  A: Theo hồ sơ của bạn: - **Đồ uống**: Cà phê sữa đá - **Món ăn**: Mì Quảng Hai thứ đặc trưng của Huế đó! 😊
+  expected: ['cà phê sữa đá', 'mì Quảng']
+- [Advanced live] 1.0 — Q: Hiện tại mình đang ở đâu và mình nuôi con gì?
+  A: Bạn hiện đang ở **Huế** và nuôi một chú **corgi tên Bơ** 🐕. Chắc Bơ là người bạn đồng hành tuyệt vời cho những lúc nghỉ ngơi sau công việc MLOps!
+  expected: ['Huế', 'corgi']
+- [Advanced live] 1.0 — Q: Tóm tắt ngắn về mình: tên, nghề nghiệp hiện tại và hai mối quan tâm kỹ thuật chính.
+  A: Mình là **DũngCT**, hiện làm **MLOps engineer** ở Huế. Hai mối quan tâm kỹ thuật chính là **AI ứng dụng** (đặc biệt RAG) và **Python**, cùng với đam mê xây dựng **AI agent**.
+  expected: ['DũngCT', 'MLOps engineer', 'Python', 'AI']
+- [Advanced live] 1.0 — Q: Nhắc lại giúp mình: tên, nơi ở hiện tại, nghề nghiệp hiện tại, đồ uống yêu thích và style trả lời mình thích.
+  A: Bạn là **DũngCT**, hiện ở **Huế**, làm **MLOps engineer**. Yêu thích **cà phê sữa đá** và thích mình trả lời **ngắn gọn, ví dụ thực chiến, bullet, trade-off**.
+  expected: ['DũngCT', 'Huế', 'MLOps engineer', 'cà phê sữa đá', 'ngắn gọn']
+- [Advanced live] 1.0 — Q: Nhắc lại giúp mình: tên, món ăn yêu thích và mình nuôi con gì.
+  A: Bạn là **DũngCT**, yêu thích ăn **mì Quảng**, và nuôi một chú **corgi tên Bơ**. 🐕
+  expected: ['DũngCT', 'mì Quảng', 'corgi']
+- [Baseline live] 0.0 — Q: Sang thread mới rồi, nhắc lại giúp mình tên, nghề nghiệp hiện tại, nơi ở hiện tại và style trả lời mình thích.
+  A: Mình chưa biết thông tin về bạn vì đây là cuộc hội thoại mới. Bạn có thể cho mình biết tên, nghề nghiệp, nơi ở và style trả lời mà bạn thích để mình phục vụ tốt hơn nhé!
+  expected: ['DũngCT Stress', 'MLOps engineer', 'Đà Nẵng', '3 bullet']
+- [Baseline live] 0.0 — Q: Nếu ai đó nhắc Huế, Hà Nội hay product manager, đâu mới là nghề nghiệp và nơi ở hiện tại của mình?
+  A: Tôi chưa biết thông tin về nghề nghiệp và nơi ở hiện tại của bạn. Bạn chưa chia sẻ những chi tiết này trong cuộc hội thoại. Nếu bạn muốn tôi biết, hãy cho tôi biết trực tiếp nhé!
+  expected: ['MLOps engineer', 'Đà Nẵng']
+- [Baseline live] 0.0 — Q: Nhắc lại giúp mình tên và style trả lời mình thích trong stress test này.
+  A: Tôi chưa biết tên và style trả lời bạn thích vì đây là lần đầu tiên chúng ta nói chuyện trong cuộc hội thoại này. Bạn có thể cho mình biết tên và sở thích của bạn không?
+  expected: ['DũngCT Stress', '3 bullet']
+- [Advanced live] 1.0 — Q: Sang thread mới rồi, nhắc lại giúp mình tên, nghề nghiệp hiện tại, nơi ở hiện tại và style trả lời mình thích.
+  A: Dạ, thông tin của bạn: - **Tên**: DũngCT Stress - **Nghề nghiệp**: MLOps engineer - **Nơi ở**: Đà Nẵng - **Style trả lời**: Ngắn gọn, 3 bullet, trade-off, ví dụ thực chiến
+  expected: ['DũngCT Stress', 'MLOps engineer', 'Đà Nẵng', '3 bullet']
+- [Advanced live] 1.0 — Q: Nếu ai đó nhắc Huế, Hà Nội hay product manager, đâu mới là nghề nghiệp và nơi ở hiện tại của mình?
+  A: Theo hồ sơ hiện tại của bạn: - **Nơi ở**: Đà Nẵng - **Nghề nghiệp**: MLOps engineer Huế, Hà Nội hay product manager là thông tin cũ, không còn đúng nữa.
+  expected: ['MLOps engineer', 'Đà Nẵng']
+- [Advanced live] 1.0 — Q: Nhắc lại giúp mình tên và style trả lời mình thích trong stress test này.
+  A: **Tên:** DũngCT Stress **Style trả lời:** Ngắn gọn, 3 bullet, trade-off, ví dụ thực chiến Mình sẽ trả lời theo cách này cho bạn nhé!
+  expected: ['DũngCT Stress', '3 bullet']

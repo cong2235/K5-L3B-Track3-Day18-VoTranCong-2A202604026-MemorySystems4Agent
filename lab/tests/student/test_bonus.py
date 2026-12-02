@@ -7,6 +7,7 @@ from pathlib import Path
 from agent_advanced import AdvancedAgent
 from config import load_config
 from memory_store import (
+    estimate_tokens,
     UserProfileStore,
     extract_confident_updates,
     extract_profile_updates,
@@ -93,3 +94,61 @@ def test_decay_is_off_by_default_and_never_touches_old_profiles(tmp_path: Path) 
     store = UserProfileStore(tmp_path / "manual")
     store.write_text("v", "- Thú cưng: mèo tên Mun\n")
     assert store.decay("v", half_life=1) == []
+
+
+# --- B3 (live path, exercised with a fake chat function: no network, no key) ------------------
+class FakeChat:
+    def __init__(self, fail: bool = False) -> None:
+        self.calls: list[tuple[str, list[dict[str, str]]]] = []
+        self.fail = fail
+
+    def __call__(self, system: str, messages: list[dict[str, str]]) -> str:
+        if self.fail:
+            raise RuntimeError("simulated outage")
+        self.calls.append((system, [dict(m) for m in messages]))
+        return "Câu trả lời từ model."
+
+
+def test_live_advanced_sends_profile_and_summary_in_system_prompt(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    AdvancedAgent(config, force_offline=True).reply("u", "learn", "Mình tên là Lan Anh, mình ở Huế.")
+    chat = FakeChat()
+    agent = AdvancedAgent(config, force_offline=False, live_chat=chat)
+    result = agent.reply("u", "fresh", "Mình tên gì?")
+    system, messages = chat.calls[-1]
+    assert result["mode"] == "live" and result["response"] == "Câu trả lời từ model."
+    assert "Lan Anh" in system and "Huế" in system  # persistent memory reaches the real model
+    assert messages == [{"role": "user", "content": "Mình tên gì?"}]  # fresh thread: no history leaks
+    assert agent.prompt_token_usage("fresh") >= estimate_tokens(system)
+
+
+def test_live_baseline_sees_only_its_thread_and_force_offline_wins(tmp_path: Path) -> None:
+    from agent_baseline import BaselineAgent
+
+    chat = FakeChat()
+    baseline = BaselineAgent(make_config(tmp_path), force_offline=False, live_chat=chat)
+    baseline.reply("u", "a", "Mình tên là Lan.")
+    baseline.reply("u", "b", "Mình tên gì?")
+    assert [m["content"] for m in chat.calls[-1][1]] == ["Mình tên gì?"]
+    assert BaselineAgent(make_config(tmp_path), force_offline=True, live_chat=chat).live_chat is None
+
+
+def test_live_outage_falls_back_to_offline_answer(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    agent = AdvancedAgent(config, force_offline=False, live_chat=FakeChat(fail=True))
+    agent.reply("u", "t", "Mình tên là Lan Anh.")
+    result = agent.reply("u", "t2", "Mình tên gì?")
+    assert result["mode"] == "live-fallback" and "Lan Anh" in result["response"]
+    assert agent.live_failures == 2
+
+
+def test_alternate_turns_for_converse() -> None:
+    from agent_advanced import _alternate
+
+    turns = _alternate([
+        {"role": "assistant", "content": "a0"},
+        {"role": "user", "content": "u1"},
+        {"role": "user", "content": "u2"},
+        {"role": "assistant", "content": "a1"},
+    ])
+    assert turns == [{"role": "user", "content": "u1\nu2"}, {"role": "assistant", "content": "a1"}]
