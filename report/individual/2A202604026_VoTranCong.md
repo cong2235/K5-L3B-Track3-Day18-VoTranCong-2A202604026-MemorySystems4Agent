@@ -4,7 +4,7 @@
 
 - Họ và tên: Võ Trần Công
 - MSSV: 2A202604026
-- Link repo: https://github.com/cong2235/K5-L3B-Track3-Day18-VoTranCong-2A202604026-MemorySystems4Agent — commit code đã chạy: `01ccdd4`
+- Link repo: https://github.com/cong2235/K5-L3B-Track3-Day18-VoTranCong-2A202604026-MemorySystems4Agent — commit code đã chạy: `3223f8d`
 - Môi trường: Python 3.11.5, Windows 11, `.venv` riêng; cài `python -m pip install -r lab/config/requirements.txt` (pytest 8.4.2, tabulate, python-dotenv). Chạy hoàn toàn offline.
 - Tái hiện: `python lab/tools/check_frozen.py`, `python lab/tools/test_lab.py -q`, `python lab/src/benchmark.py`. Log ở `lab/results/`.
 
@@ -116,7 +116,7 @@ Bảy test bonus: [test_bonus.py](../../lab/tests/student/test_bonus.py). B3 (li
 | C7 | 9/10 | Công thức quality đơn giản (coverage + brevity), không đo ngữ nghĩa |
 | C8 | 10/10 | Recall ngay sau từng conversation, thread mới, state sạch, lặp lại được |
 | C9 | 5/5 | 6 test cá nhân có assertion thật (+7 test bonus riêng) |
-| C10 | 9/10 | Đủ hai bảng, trade-off, giới hạn, AI/nguồn; log gắn commit `01ccdd4` |
+| C10 | 9/10 | Đủ hai bảng, trade-off, giới hạn, AI/nguồn; log gắn commit `3223f8d` |
 
 Phần còn thiếu: không làm B3 (live mode); extractor chưa hiểu ngữ nghĩa; câu trả lời có thể liệt kê cả giá trị cũ/mới vẫn được điểm chuỗi (đã tránh trong thiết kế bằng cách chỉ trả giá trị hiện tại).
 
