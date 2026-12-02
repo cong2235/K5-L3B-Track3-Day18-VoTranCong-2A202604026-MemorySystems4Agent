@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 import unicodedata
@@ -81,6 +82,16 @@ def merge_profile(old: dict[str, str], new: dict[str, str]) -> dict[str, str]:
     return merged
 
 
+# Decay policy (B2): only low-stability facts fade; strength needs repetition to last.
+DECAYABLE_KEYS = ("interests", "favorite_drink", "favorite_food", "pet")
+DECAY_MIN_STRENGTH = 0.25
+
+
+def fact_strength(entry: dict, turn: int, half_life: int) -> float:
+    age = max(0, turn - int(entry["last"]))
+    return min(1.0, 0.5 * int(entry["count"])) * 0.5 ** (age / max(1, half_life))
+
+
 @dataclass
 class UserProfileStore:
     """Persistent storage for `User.md`: one markdown file per user under `root_dir`."""
@@ -137,6 +148,51 @@ class UserProfileStore:
             return False
         self.write_text(user_id, render_profile(merged))
         return True
+
+    # -- Bonus B2: memory decay (deterministic turn clock, sidecar Meta.json) ------------------
+    def meta_path(self, user_id: str) -> Path:
+        return self.path_for(user_id).with_name("Meta.json")
+
+    def read_meta(self, user_id: str) -> dict:
+        path = self.meta_path(user_id)
+        if not path.exists():
+            return {"turn": 0, "facts": {}}
+        return json.loads(path.read_bytes().decode("utf-8"))
+
+    def tick(self, user_id: str, mentioned: list[str]) -> int:
+        """Advance the user's turn clock by one and record which facts were just (re)stated."""
+
+        meta = self.read_meta(user_id)
+        meta["turn"] += 1
+        for key in mentioned:
+            entry = meta["facts"].setdefault(key, {"count": 0, "last": 0})
+            entry["count"] += 1
+            entry["last"] = meta["turn"]
+        path = self.meta_path(user_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+        return meta["turn"]
+
+    def decay(self, user_id: str, half_life: int, min_strength: float = DECAY_MIN_STRENGTH) -> list[str]:
+        """Forget decayable facts whose strength fell below `min_strength`; return forgotten keys.
+
+        strength = min(1, 0.5 * mentions) * 0.5 ** (turns_since_last_mention / half_life).
+        Identity/style fields (name, location, profession, response_style) never decay; they only
+        change through corrections, so a still-true core fact is not forgotten by silence.
+        """
+
+        meta, facts = self.read_meta(user_id), self.facts(user_id)
+        forgotten = []
+        for key in DECAYABLE_KEYS:
+            entry = meta["facts"].get(key)
+            if key in facts and entry and fact_strength(entry, meta["turn"], half_life) < min_strength:
+                forgotten.append(key)
+        if forgotten:
+            self.write_text(user_id, render_profile({k: v for k, v in facts.items() if k not in forgotten}))
+            for key in forgotten:
+                meta["facts"].pop(key, None)
+            self.meta_path(user_id).write_bytes(json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+        return forgotten
 
 
 # ---------------------------------------------------------------------------
@@ -324,6 +380,65 @@ def extract_profile_updates(message: str) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
+# Bonus B1: confidence threshold
+# ---------------------------------------------------------------------------
+_HEDGE = re.compile(
+    r"hình như|có lẽ|chắc là|chắc mình|không chắc|có thể|cân nhắc|dự định|định chuyển|sắp|giả sử|nếu|phân vân|tạm thời",
+    re.I,
+)
+_HEDGE_FIELDS = ("name", "location", "profession", "favorite_drink", "favorite_food", "pet")
+_EXPLICIT = {
+    "name": re.compile(r"\btên\b", re.I),
+    "location": re.compile(r"sống|đang ở|hiện|giờ|chuyển", re.I),
+    "profession": re.compile(r"nghề|đang làm|làm|chuyển sang", re.I),
+    "favorite_drink": re.compile(r"yêu thích", re.I),
+    "favorite_food": re.compile(r"yêu thích", re.I),
+}
+
+
+def fact_confidence(field_name: str, sentence: str) -> float:
+    """Heuristic confidence in [0, 1] that `sentence` states a stable fact for `field_name`.
+
+    base 0.75; +0.2 when the sentence uses an explicit marker for the field ("tên mình là",
+    "đang sống ở", "yêu thích là", "đang làm"); -0.4 for hedged identity-type facts ("hình như",
+    "có lẽ", "nếu", "dự định", ...). Style/interest facts are not hedge-penalised because
+    "nếu có thể hãy trả lời ngắn" is still a real preference.
+    """
+
+    score = 0.75
+    marker = _EXPLICIT.get(field_name)
+    if marker and marker.search(sentence):
+        score += 0.2
+    if field_name in _HEDGE_FIELDS and _HEDGE.search(sentence):
+        score -= 0.4
+    return round(max(0.0, min(1.0, score)), 2)
+
+
+def extract_scored_updates(message: str) -> list[tuple[str, str, float]]:
+    """(field, value, confidence) for every fact found, sentence by sentence, in order."""
+
+    scored = []
+    for sentence in split_sentences(message):
+        for field_name, value in extract_profile_updates(sentence).items():
+            scored.append((field_name, value, fact_confidence(field_name, sentence)))
+    return scored
+
+
+def extract_confident_updates(message: str, threshold: float = 0.7) -> dict[str, str]:
+    """Like `extract_profile_updates`, but drop facts whose confidence is below `threshold`.
+
+    A low-confidence later sentence never overrides an earlier confident one.
+    """
+
+    facts: dict[str, str] = {}
+    for field_name, value, confidence in extract_scored_updates(message):
+        if confidence < threshold:
+            continue
+        facts = merge_profile(facts, {field_name: value})
+    return facts
+
+
+# ---------------------------------------------------------------------------
 # Offline answering (shared by Baseline and Advanced so only the memory scope differs)
 # ---------------------------------------------------------------------------
 _ASK_RULES = (
@@ -387,7 +502,7 @@ def _fold(
     snippets = list(snippets)
     for message in messages:
         if message["role"] == "user":
-            facts = merge_profile(facts, extract_profile_updates(message["content"]))
+            facts = merge_profile(facts, extract_confident_updates(message["content"]))
         snippet = _snippet(message)
         if snippet not in snippets:
             snippets.append(snippet)

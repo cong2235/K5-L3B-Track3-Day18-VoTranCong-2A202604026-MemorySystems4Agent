@@ -66,13 +66,44 @@ Nguồn: [lab/results/benchmark.txt](../../lab/results/benchmark.txt). Chạy ha
 5. `test_extraction_generalises_beyond_dataset_phrasing` (ngoài dataset): đại từ tôi/em, nghề tiếng Việt, "chuyển từ X vào Y", thành phố ngoài danh sách, và các ca nhiễu (FPT, "đi công tác", "bay ra … họp") không thành fact.
 6. `test_name_without_the_word_ten_is_not_confused_with_a_job`: "Mình là Hùng" là tên, còn "Mình là Product Manager/sinh viên" là nghề.
 
-Log: [pytest-core.txt](../../lab/results/pytest-core.txt) (27 passed), [pytest-student.txt](../../lab/results/pytest-student.txt) (6 passed); chạy toàn bộ `test_lab.py -q`: 53 passed; `check_frozen.py`: 39/39 OK.
+Log: [pytest-core.txt](../../lab/results/pytest-core.txt) (27 passed), [pytest-student.txt](../../lab/results/pytest-student.txt) (13 passed, gồm 7 test bonus ở `test_bonus.py`); chạy toàn bộ `test_lab.py -q`: 60 passed; `check_frozen.py`: 39/39 OK.
 
 **Lỗi đã tìm và sửa**: lần chạy benchmark đầu cho Stress recall 0.67. In hồ sơ ra thì `User.md` hoàn toàn đúng, nên lỗi nằm ở bước trả lời. Câu "Sang thread mới rồi, nhắc lại giúp mình tên, nghề nghiệp…" không kết thúc bằng `?` nên bị coi là câu khẳng định và agent chỉ trả "Mình đã ghi nhận". Tôi thêm mẫu "nhắc lại giúp/cho mình" vào bộ nhận diện truy vấn, sau đó recall Stress lên 1.0 và 27 test core vẫn pass.
 
 ## Bonus và tự đánh giá
 
-Không thực hiện bonus (không dùng live mode, không dùng LLM thật). Tự chấm theo [RUBRIC](../../docs/RUBRIC.md), chỉ tính phần có bằng chứng chạy: bắt buộc **~90/100**, bonus **0/10**.
+Tự chấm theo [RUBRIC](../../docs/RUBRIC.md), chỉ tính phần có bằng chứng chạy: bắt buộc **~90/100**; bonus tự đánh giá **~6/10** (B1 +3, B2 +3, B3 không làm). Hai điểm số được ghi riêng, bonus không bù phần bắt buộc.
+
+### Bonus B1 — confidence threshold (có tác dụng thật)
+
+Code: `fact_confidence`, `extract_scored_updates`, `extract_confident_updates` trong [memory_store.py](../../lab/src/memory_store.py); `AdvancedAgent` chỉ ghi fact có độ tin cậy ≥ `config.confidence_threshold` (mặc định 0.7). Độ tin cậy là heuristic: cơ sở 0.75, +0.2 nếu có từ khóa tường minh ("tên mình là", "đang sống ở", "yêu thích là", "đang làm"), −0.4 với fact định danh bị rào đón ("hình như", "có lẽ", "nếu", "dự định"…). Style/sở thích không bị phạt rào đón, vì "nếu có thể hãy trả lời ngắn" vẫn là preference thật.
+
+Đối chứng trên 11 câu có nhãn (6 fact thật, 5 fact không chắc chắn), log [bonus.txt](../../lab/results/bonus.txt):
+
+| Ngưỡng | Fact thật được lưu | Fact sai được lưu |
+|---|---|---|
+| 0 (tắt) | 6/6 | 5/5 |
+| 0.7 (mặc định) | 6/6 | 0/5 |
+| 0.95 | 4/6 | 0/5 |
+
+End-to-end: sau "đang sống ở Huế" rồi "Hình như mình sắp chuyển về Đà Lạt", agent ngưỡng 0 trả **Đà Lạt** (sai), ngưỡng 0.7 trả **Huế**. Ngưỡng quá cao (0.95) bắt đầu bỏ cả fact thật nhưng diễn đạt yếu ("Gọi mình là Hùng", "nuôi con mèo tên Mun"), nên có đánh đổi precision/recall. Ngưỡng mặc định không làm đổi benchmark chính (bảng ở trên giữ nguyên byte).
+
+### Bonus B2 — memory decay có kiểm soát
+
+Code: `UserProfileStore.tick/decay`, `fact_strength`; bật bằng `AdvancedAgent(..., decay_half_life=N)` (mặc định tắt). Đồng hồ là bộ đếm lượt của từng user, nên kết quả xác định (không dùng thời gian thật). Metadata lưu ở `Meta.json` cạnh `User.md`. Độ mạnh = `min(1, 0.5 × số lần nhắc) × 0.5^(số lượt kể từ lần nhắc cuối / half-life)`; fact dưới 0.25 bị quên. Chỉ các trường mềm (sở thích, đồ uống, món ăn, thú cưng) có thể mờ đi; tên, nơi ở, nghề, style không bao giờ mờ vì chúng chỉ đổi khi có correction.
+
+Timeline 30 lượt (Python được nhắc ở lượt 1, 5, 9, 13; thú cưng "Mun" chỉ nói một lần ở lượt 1; hỏi ở lượt 30):
+
+| Half-life | Nhớ tên | Nhớ Python | Nhớ thú cưng | `User.md` (byte) |
+|---|---|---|---|---|
+| tắt | có | có | có | 95 |
+| 20 | có | có | không | 67 |
+| 10 | có | có | không | 67 |
+| 5 | có | không | không | 28 |
+
+Tác động: decay làm `User.md` nhỏ lại tới 70% (memory growth thấp hơn) và fact được nhắc lặp lại sống lâu hơn fact nhắc một lần. **Rủi ro**: thú cưng vẫn đúng nhưng bị quên chỉ vì không được nhắc lại; half-life quá ngắn (5) còn làm mất cả sở thích Python. Vì vậy decay mặc định tắt, chỉ áp dụng cho trường mềm, và `Meta.json` không được tính vào `memory_file_size` (chỉ đo `User.md`).
+
+Bảy test bonus: [test_bonus.py](../../lab/tests/student/test_bonus.py). B3 (live mode) không làm vì cần API key và chi phí.
 
 | Mã | Điểm tự chấm | Lý do chính |
 |---|---:|---|
@@ -81,16 +112,16 @@ Không thực hiện bonus (không dùng live mode, không dùng LLM thật). T�
 | C3 | 14/15 | Giữ recent, summary kế thừa fact, prompt giảm ~60% ở stress; summary chỉ giữ fact extractor nhận ra |
 | C4 | 10/10 | Nhớ cùng thread, quên thread mới, không tạo `User.md` |
 | C5 | 13/15 | Recall 1.0 qua instance mới; extractor dựa regex nên có thể sót cách nói lạ |
-| C6 | 8/10 | Correction/nhiễu/tách user đúng trên dataset và ca ngoài dataset; chưa có độ tin cậy (không làm B1) |
+| C6 | 8/10 | Correction/nhiễu/tách user đúng trên dataset và ca ngoài dataset; đã có ngưỡng tin cậy (B1) để chặn fact không chắc chắn |
 | C7 | 9/10 | Công thức quality đơn giản (coverage + brevity), không đo ngữ nghĩa |
 | C8 | 10/10 | Recall ngay sau từng conversation, thread mới, state sạch, lặp lại được |
-| C9 | 5/5 | 6 test có assertion thật |
+| C9 | 5/5 | 6 test cá nhân có assertion thật (+7 test bonus riêng) |
 | C10 | 9/10 | Đủ hai bảng, trade-off, giới hạn, AI/nguồn; log gắn commit `01ccdd4` |
 
-Phần còn thiếu: không làm bonus; extractor chưa hiểu ngữ nghĩa; câu trả lời có thể liệt kê cả giá trị cũ/mới vẫn được điểm chuỗi (đã tránh trong thiết kế bằng cách chỉ trả giá trị hiện tại).
+Phần còn thiếu: không làm B3 (live mode); extractor chưa hiểu ngữ nghĩa; câu trả lời có thể liệt kê cả giá trị cũ/mới vẫn được điểm chuỗi (đã tránh trong thiết kế bằng cách chỉ trả giá trị hiện tại).
 
 ## AI, tài liệu tham khảo và khó khăn
 
-- **Công cụ AI**: Claude Code (Claude Sonnet 5.5) hỗ trợ đọc đề, viết code CP1–CP5 và soạn báo cáo. Tôi kiểm chứng bằng test cố định, bốn test cá nhân, chạy benchmark hai lần và tự đọc hồ sơ/câu trả lời cho từng conversation.
+- **Công cụ AI**: Claude Code (Claude Sonnet 5.5) hỗ trợ đọc đề, viết code CP1–CP5, bonus B1/B2 và soạn báo cáo. Tôi kiểm chứng bằng test cố định, bốn test cá nhân, chạy benchmark hai lần và tự đọc hồ sơ/câu trả lời cho từng conversation.
 - **Tài liệu**: các file trong `docs/` của đề bài (contracts, student_guide, SUBMISSION).
 - **Khó khăn/quyết định**: chọn hồ sơ có cấu trúc để câu trả lời chỉ dùng giá trị hiện tại; tách mệnh đề theo dấu phẩy để xử lý correction và nhiễu trong cùng một câu; dùng hash cho id đã chuẩn hóa để hai user không dùng chung file; giữ snippet ngắn để summary luôn nhỏ hơn lịch sử bị nén.

@@ -1,0 +1,41 @@
+## B1 — confidence threshold (extraction level)
+
+|   Threshold | True facts stored   | False facts stored   |
+|-------------|---------------------|----------------------|
+|        0    | 6/6                 | 5/5                  |
+|        0.7  | 6/6                 | 0/5                  |
+|        0.95 | 4/6                 | 0/5                  |
+
+Per-message confidence:
+
+| Message                                    | Confidence   | Should store   |
+|--------------------------------------------|--------------|----------------|
+| Mình tên là Lan.                           | [0.95]       | True           |
+| Mình đang sống ở Huế.                      | [0.95]       | True           |
+| Mình đang làm backend engineer.            | [0.95]       | True           |
+| Đồ uống yêu thích của mình là trà đào.     | [0.95]       | True           |
+| Gọi mình là Hùng nhé.                      | [0.75]       | True           |
+| Mình nuôi con mèo tên Mun.                 | [0.75]       | True           |
+| Hình như mình đang sống ở Huế.             | [0.55]       | False          |
+| Có lẽ mình sẽ chuyển sang product manager. | [0.55]       | False          |
+| Nếu mình sống ở Hà Nội thì tiện hơn.       | [0.55]       | False          |
+| Mình dự định chuyển về Đà Lạt.             | [0.55]       | False          |
+| Chắc là mình thích uống trà sữa.           | [0.35]       | False          |
+
+## B1 — end to end ("đang sống ở Huế" then hedged "hình như sắp chuyển về Đà Lạt")
+
+|   Threshold | Answer in a fresh thread   |
+|-------------|----------------------------|
+|         0   | Nơi ở hiện tại: Đà Lạt.    |
+|         0.7 | Nơi ở hiện tại: Huế.       |
+
+## B2 — memory decay (30-turn timeline; Python repeated at turns 1,5,9,13; pet stated once at turn 1)
+
+| Half-life (turns)   | Name recalled   | Python recalled   | Pet 'Mun' recalled   |   User.md bytes |
+|---------------------|-----------------|-------------------|----------------------|-----------------|
+| off                 | yes             | yes               | yes                  |              95 |
+| 20                  | yes             | yes               | no                   |              67 |
+| 10                  | yes             | yes               | no                   |              67 |
+| 5                   | yes             | no                | no                   |              28 |
+
+The pet is still true, so every 'no' in the pet column is a fact forgotten by silence (the risk of decay).

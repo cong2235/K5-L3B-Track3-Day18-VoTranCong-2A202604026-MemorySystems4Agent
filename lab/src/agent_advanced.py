@@ -9,7 +9,7 @@ from memory_store import (
     UserProfileStore,
     answer_from_facts,
     estimate_tokens,
-    extract_profile_updates,
+    extract_confident_updates,
 )
 from model_provider import build_chat_model
 
@@ -28,9 +28,17 @@ class AdvancedAgent:
     3. compact memory: older messages of a long thread folded into a bounded summary
     """
 
-    def __init__(self, config: LabConfig | None = None, force_offline: bool = False) -> None:
+    def __init__(
+        self,
+        config: LabConfig | None = None,
+        force_offline: bool = False,
+        decay_half_life: int | None = None,
+    ) -> None:
+        """`decay_half_life` (bonus B2): turns after which an unrepeated soft fact fades; None = off."""
+
         self.config = config or load_config()
         self.force_offline = force_offline
+        self.decay_half_life = decay_half_life
         self.profile_store = UserProfileStore(self.config.state_dir / "profiles")
         self.compact_memory = CompactMemoryManager(
             threshold_tokens=self.config.compact_threshold_tokens,
@@ -63,7 +71,12 @@ class AdvancedAgent:
 
     def _reply_offline(self, user_id: str, thread_id: str, message: str) -> dict[str, Any]:
         # 1-2. extract stable facts from the message and persist them to User.md
-        self.profile_store.update_facts(user_id, extract_profile_updates(message))
+        # (bonus B1: facts below config.confidence_threshold are not written)
+        updates = extract_confident_updates(message, self.config.confidence_threshold)
+        self.profile_store.update_facts(user_id, updates)
+        if self.decay_half_life:  # bonus B2: advance the turn clock, then forget faded soft facts
+            self.profile_store.tick(user_id, list(updates))
+            self.profile_store.decay(user_id, self.decay_half_life)
         # 3. append the user message (may trigger compaction)
         self.compact_memory.append(thread_id, "user", message)
         # 4. prompt load: profile + summary + recent (current message already inside recent)
